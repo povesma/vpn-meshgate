@@ -140,7 +140,7 @@
 
 - [ ] 7.0 **User Story:** As an operator, I want a "Mullvad VPN DOWN"
   alert only when the tunnel is really down so that I do not restart
-  a working tunnel [2/4]
+  a working tunnel [3/4]
   - Finding: three alerts in one evening each cleared within 30 to 70
     seconds. At those moments gluetun logged no failed health check
     and no reconnect, and tailscale stayed connected. The alert came
@@ -154,10 +154,12 @@
     in the container log.
   - [X] 7.2 Unit test `healthcheck/test-mullvad-threshold.sh`.
     10 of 10 pass.
-  - [ ] 7.3 Deploy (`deploy-push.sh`, then
-    `rdocker.sh compose up -d --build --force-recreate healthcheck`)
-    and verify the new container logs
-    "Starting health check loop" and reports Mullvad up.
+  - [X] 7.3 Deployed (`deploy-push.sh`, then
+    `rdocker.sh compose up -d --build --force-recreate --no-deps healthcheck`).
+    The running container holds `mullvad_state`, logged
+    "Starting health check loop" and kept Mullvad as up. The
+    threshold itself has not fired live yet; only the unit test
+    covers it.
   - [ ] 7.4 At the next "exit-IP lookup failed" line or "Mullvad VPN
     DOWN" alert, compare its time with the gluetun and tailscale logs
     to decide whether the tunnel dropped or only the lookup failed.

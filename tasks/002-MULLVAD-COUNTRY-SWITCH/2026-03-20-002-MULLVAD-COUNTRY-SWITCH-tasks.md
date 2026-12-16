@@ -106,9 +106,9 @@
     `gluetun/post-rules.txt`, `switcher/Dockerfile`, `switcher/switcher.sh`,
     `deploy-push.sh`, `vps-secrets-init.sh`.
 
-- [ ] 6.0 **User Story:** As an operator, I want the exit node to
+- [X] 6.0 **User Story:** As an operator, I want the exit node to
   recover by itself after gluetun is restarted so that the bot's
-  `restart mullvad` does not leave it offline [2/3]
+  `restart mullvad` does not leave it offline [3/3]
   - Incident: `restart mullvad` runs `docker restart gluetun`. The
     restart keeps the container ID but creates a new network
     namespace. The dependents (ntfy, healthcheck, route-init,
@@ -124,10 +124,13 @@
     heal on other container ID, heal on gluetun restart, no heal when
     in sync, when a dependent is stopped, or when gluetun is missing.
     9 of 9 pass.
-  - [ ] 6.3 Deploy (`deploy-push.sh`, then
-    `rdocker.sh compose up -d --build --force-recreate mullvad-switcher`)
-    and verify live: send `restart mullvad` + `confirm`, expect a
-    "Namespace Desync" notice, `WATCHDOG: heal complete` in the
-    switcher log within about a minute, and
-    `rdocker.sh exec tailscale tailscale status` showing
-    "offers exit node".
+  - [X] 6.3 Deployed (`deploy-push.sh`, then
+    `rdocker.sh compose up -d --build --force-recreate --no-deps mullvad-switcher`;
+    `--no-deps` keeps gluetun running) and verified live with
+    `rdocker.sh restart gluetun`, the command the bot runs: the
+    watchdog logged "started ... before gluetun's last start" 5
+    seconds after the restart, "heal complete" 54 seconds later, did
+    not heal again in the following two minutes, and
+    `tailscale status` showed "offers exit node" with `eth0` and
+    `tun0` present. Not tested through the bot's `restart mullvad`
+    message itself.
