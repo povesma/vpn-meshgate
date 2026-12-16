@@ -135,22 +135,42 @@ do_switch() {
 WATCHDOG_INTERVAL=30
 _watchdog_ticks=0
 
-# Check if all gluetun-namespace containers are attached to the current
-# gluetun container. If any are stale (pointing to a dead container ID),
-# recreate them all. This heals namespace desync caused by gluetun being
-# recreated outside the normal country-switch flow (e.g. manual restart).
+# True when a dependent started before gluetun's last start. Times are
+# docker's RFC 3339 UTC StartedAt values, compared to the second.
+started_before_gluetun() {
+    local gluetun_started="${1%%.*}" dep_started="${2%%.*}" oldest
+    if [ -z "${gluetun_started}" ] || [ -z "${dep_started}" ]; then return 1; fi
+    if [ "${gluetun_started}" = "${dep_started}" ]; then return 1; fi
+    oldest=$(printf '%s\n%s\n' "${gluetun_started}" "${dep_started}" | LC_ALL=C sort | head -1)
+    [ "${oldest}" = "${dep_started}" ]
+}
+
+# Check if all gluetun-namespace containers are attached to gluetun's current
+# network namespace. If any are stale, recreate them all. Two cases:
+# - gluetun was recreated outside the country-switch flow: the dependent
+#   points at a dead container ID;
+# - gluetun was restarted (`docker restart`, crash + restart policy): the ID
+#   is unchanged but the namespace is new, so a dependent that started before
+#   gluetun's last start is still attached to the old one.
 check_namespace_desync() {
-    local gluetun_id
+    local gluetun_id gluetun_started
     gluetun_id=$(docker inspect --format='{{.Id}}' "${GLUETUN_CONTAINER}" 2>/dev/null)
     [ -z "${gluetun_id}" ] && return  # gluetun itself is down, skip
+    gluetun_started=$(docker inspect --format='{{.State.StartedAt}}' "${GLUETUN_CONTAINER}" 2>/dev/null)
 
     local stale=0
     for svc in ${GLUETUN_DEPENDENTS}; do
-        local net_mode peer_id
+        local net_mode peer_id dep_started
         net_mode=$(docker inspect --format='{{.HostConfig.NetworkMode}}' "${svc}" 2>/dev/null)
         peer_id="${net_mode#container:}"
         if [ "${peer_id}" != "${gluetun_id}" ]; then
             log "WATCHDOG: ${svc} has stale namespace ref (${peer_id:-missing}), gluetun is ${gluetun_id}"
+            stale=1
+            break
+        fi
+        dep_started=$(docker inspect --format='{{if .State.Running}}{{.State.StartedAt}}{{end}}' "${svc}" 2>/dev/null)
+        if started_before_gluetun "${gluetun_started}" "${dep_started}"; then
+            log "WATCHDOG: ${svc} started ${dep_started}, before gluetun's last start ${gluetun_started} — gluetun was restarted"
             stale=1
             break
         fi

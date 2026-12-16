@@ -6,6 +6,8 @@
 - [tasks/001-NTFY-CONTROL/2026-03-20-001-NTFY-CONTROL-tech-design.md](tasks/001-NTFY-CONTROL/2026-03-20-001-NTFY-CONTROL-tech-design.md) :: Technical Design Document
 - [bot/Dockerfile](bot/Dockerfile) :: Alpine image with curl, docker-cli, ping, dig
 - [bot/bot.sh](bot/bot.sh) :: Command listener and dispatcher script
+- [healthcheck/check.sh](healthcheck/check.sh) :: Health loop that raises the Mullvad, per-instance and exit-node alerts
+- [healthcheck/test-mullvad-threshold.sh](healthcheck/test-mullvad-threshold.sh) :: Unit test for the Mullvad down decision
 - [docker-compose.yml](docker-compose.yml) :: vpn-bot service definition
 - [.env.example](.env.example) :: NTFY_CMD_TOPIC variable
 
@@ -135,3 +137,29 @@
     warning arrives, send `confirm`, verify gluetun
     restarts and "VPN Bot online" message arrives after
     recovery.
+
+- [ ] 7.0 **User Story:** As an operator, I want a "Mullvad VPN DOWN"
+  alert only when the tunnel is really down so that I do not restart
+  a working tunnel [3/4]
+  - Finding: three alerts in one evening each cleared within 30 to 70
+    seconds. At those moments gluetun logged no failed health check
+    and no reconnect, and tailscale stayed connected. The alert came
+    from one failed exit-IP lookup (10 second limit, no retry) in
+    `healthcheck/check.sh`. Not proven: a real stall shorter than
+    about 30 seconds cannot be ruled out from these logs.
+  - [X] 7.1 `healthcheck/check.sh`: report Mullvad down only after
+    `MULLVAD_FAIL_THRESHOLD` (default 3) failed lookups in a row
+    (`mullvad_state`). Seeing the VPS's own IP still reports down at
+    once. Each failed lookup is logged, so short events stay visible
+    in the container log.
+  - [X] 7.2 Unit test `healthcheck/test-mullvad-threshold.sh`.
+    10 of 10 pass.
+  - [X] 7.3 Deployed (`deploy-push.sh`, then
+    `rdocker.sh compose up -d --build --force-recreate --no-deps healthcheck`).
+    The running container holds `mullvad_state`, logged
+    "Starting health check loop" and kept Mullvad as up. The
+    threshold itself has not fired live yet; only the unit test
+    covers it.
+  - [ ] 7.4 At the next "exit-IP lookup failed" line or "Mullvad VPN
+    DOWN" alert, compare its time with the gluetun and tailscale logs
+    to decide whether the tunnel dropped or only the lookup failed.

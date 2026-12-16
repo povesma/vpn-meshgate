@@ -22,6 +22,28 @@ notify() {
         -d "${msg}" 2>/dev/null || log "WARNING: Failed to send notification"
 }
 
+# Failed exit-IP lookups in a row before Mullvad is reported down. One failed
+# lookup is not an outage: the lookup service times out now and then while
+# the tunnel carries traffic.
+MULLVAD_FAIL_THRESHOLD="${MULLVAD_FAIL_THRESHOLD:-3}"
+mullvad_fails=0
+
+# Prints the Mullvad status for one check: exit IP (empty = lookup failed),
+# failed lookups in a row, previous status. Seeing the VPS's own IP means
+# traffic leaves outside the tunnel and is reported at once.
+mullvad_state() {
+    local public_ip="$1" fails="$2" prev="$3"
+    if [ -n "${VPS_PUBLIC_IP:-}" ] && [ "${public_ip}" = "${VPS_PUBLIC_IP}" ]; then
+        echo "down"
+    elif [ -n "${public_ip}" ]; then
+        echo "up"
+    elif [ "${fails}" -ge "${MULLVAD_FAIL_THRESHOLD}" ]; then
+        echo "down"
+    else
+        echo "${prev}"
+    fi
+}
+
 mkdir -p "${VPN_STATE_DIR}"
 
 # Restore state from persistent volume (survives container restarts)
@@ -53,14 +75,17 @@ if [ $ntfy_attempts -ge 30 ]; then
 fi
 
 while true; do
-    mullvad_status="up"
     public_ip=$(curl -sf --max-time 10 "${IP_CHECK_URL}" 2>/dev/null | grep -o '[0-9.]*' | head -1)
 
     if [ -z "${public_ip}" ]; then
-        mullvad_status="down"
-    elif [ -n "${VPS_PUBLIC_IP}" ] && [ "${public_ip}" = "${VPS_PUBLIC_IP}" ]; then
-        mullvad_status="down"
+        mullvad_fails=$((mullvad_fails + 1))
+        if [ "${mullvad_fails}" -le "${MULLVAD_FAIL_THRESHOLD}" ]; then
+            log "Mullvad exit-IP lookup failed (${mullvad_fails} in a row, alert at ${MULLVAD_FAIL_THRESHOLD})"
+        fi
+    else
+        mullvad_fails=0
     fi
+    mullvad_status=$(mullvad_state "${public_ip}" "${mullvad_fails}" "${mullvad_prev}")
 
     if [ "${mullvad_status}" != "${mullvad_prev}" ]; then
         if [ "${mullvad_status}" = "down" ]; then

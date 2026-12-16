@@ -6,6 +6,7 @@
 - [tasks/002-MULLVAD-COUNTRY-SWITCH/2026-03-20-002-MULLVAD-COUNTRY-SWITCH-tech-design.md](tasks/002-MULLVAD-COUNTRY-SWITCH/2026-03-20-002-MULLVAD-COUNTRY-SWITCH-tech-design.md) :: Technical Design Document
 - [bot/bot.sh](bot/bot.sh) :: Bot command handlers — country lookup, list, switch dispatch
 - [switcher/switcher.sh](switcher/switcher.sh) :: Mullvad-switcher sidecar — compose recreate, health poll, IP verify
+- [switcher/test-watchdog.sh](switcher/test-watchdog.sh) :: Unit test for the namespace watchdog (gluetun recreate and restart cases)
 - [switcher/Dockerfile](switcher/Dockerfile) :: Alpine + docker-cli + docker-cli-compose + curl
 - [docker-compose.yml](docker-compose.yml) :: mullvad-switcher service, switcher-data volume, gluetun auth mount
 - [gluetun/auth/config.toml.example](gluetun/auth/config.toml.example) :: API key auth template (real file generated on VPS)
@@ -16,8 +17,9 @@
 
 ## Notes
 
-- TDD is not applicable — deliverables are shell/config files tested by
-  manual verification on the live VPS.
+- Deliverables are shell/config files tested by manual verification on the
+  live VPS. Exception: the namespace watchdog has a unit test,
+  `sh switcher/test-watchdog.sh` (run from the repo root).
 - **Implementation pivoted from HTTP API to sidecar approach.** Gluetun's
   `PUT /v1/vpn/status` triggers a full process restart (not just a tunnel
   cycle), destroying the shared network namespace and killing all dependent
@@ -103,3 +105,32 @@
     `.env.example`, `.gitignore`, `gluetun/auth/config.toml.example`,
     `gluetun/post-rules.txt`, `switcher/Dockerfile`, `switcher/switcher.sh`,
     `deploy-push.sh`, `vps-secrets-init.sh`.
+
+- [X] 6.0 **User Story:** As an operator, I want the exit node to
+  recover by itself after gluetun is restarted so that the bot's
+  `restart mullvad` does not leave it offline [3/3]
+  - Incident: `restart mullvad` runs `docker restart gluetun`. The
+    restart keeps the container ID but creates a new network
+    namespace. The dependents (ntfy, healthcheck, route-init,
+    tailscale, vpn-bot) stayed attached to the old one: tailscale saw
+    only `lo` and `tailscale0`, logged `magicsock: network down`, and
+    the exit node showed offline while Mullvad itself was up. The
+    watchdog compared container IDs only, so it did not heal; a manual
+    `compose up -d --force-recreate` of the dependents did.
+  - [X] 6.1 Watchdog in `switcher/switcher.sh` also treats a running
+    dependent that started before gluetun's last start as stale
+    (`started_before_gluetun`), and heals it the same way.
+  - [X] 6.2 Unit test `switcher/test-watchdog.sh` (fake `docker`):
+    heal on other container ID, heal on gluetun restart, no heal when
+    in sync, when a dependent is stopped, or when gluetun is missing.
+    9 of 9 pass.
+  - [X] 6.3 Deployed (`deploy-push.sh`, then
+    `rdocker.sh compose up -d --build --force-recreate --no-deps mullvad-switcher`;
+    `--no-deps` keeps gluetun running) and verified live with
+    `rdocker.sh restart gluetun`, the command the bot runs: the
+    watchdog logged "started ... before gluetun's last start" 5
+    seconds after the restart, "heal complete" 54 seconds later, did
+    not heal again in the following two minutes, and
+    `tailscale status` showed "offers exit node" with `eth0` and
+    `tun0` present. Not tested through the bot's `restart mullvad`
+    message itself.
