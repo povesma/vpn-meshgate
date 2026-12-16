@@ -376,11 +376,35 @@ docker exec vpn-<name> netbird status      # Netbird peers/routes
 docker exec tailscale tailscale status
 ```
 
+**Exit node offline while Mullvad is up.** tailscale, ntfy, healthcheck,
+route-init and vpn-bot share gluetun's network. After gluetun is
+restarted or recreated they must be recreated too. The mullvad-switcher
+watchdog does this within about a minute; by hand:
+
+```bash
+./rdocker.sh compose up -d --force-recreate tailscale route-init ntfy healthcheck vpn-bot
+```
+
+**"Mullvad VPN DOWN" alert.** Raised after three failed exit-IP lookups
+in a row (`MULLVAD_FAIL_THRESHOLD`), or at once when the VPS's own IP is
+seen. Single failed lookups are only logged by the healthcheck container.
+
+## Tests
+
+Shell unit tests, run from the repo root. Each prints one line per
+check and exits non-zero on a failure.
+
+```bash
+sh dns/test-log-queries.sh                 # how dnsmasq is launched
+sh switcher/test-watchdog.sh               # namespace watchdog heal rules
+sh healthcheck/test-mullvad-threshold.sh   # Mullvad down decision
+```
+
 ## TODO
 
 - [ ] Web UI / Android app for tunnel management
 - [ ] Traffic statistics dashboard
-- [ ] Auto-heal for namespace desync
+- [x] Auto-heal for namespace desync
 - [ ] DNS-based routing for L2TP (auto-route IPs from company domains)
 
 ## Deep Dive
